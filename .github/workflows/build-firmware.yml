@@ -287,6 +287,27 @@ jobs:
           fi
           echo "OK: 默认 LAN 地址 = 10.10.14.1"
 
+          # ---- AX6 分区补丁校验（关键）----
+          # 实机 U-Boot 的分区是「单 UBI 扩容」：rootfs @ 0xa00000 共 102.25MB。
+          # DTS 必须与之匹配，否则刷完内核在 0x2dc0000 找不到 UBI，起不来。
+          DTSI=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8071-ax3600.dtsi
+          DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq8071-ax6.dts
+          P_OK=1
+          grep -q 'reg = <0xa00000 0x6640000>' "$DTSI" || P_OK=0
+          grep -q 'label = "crash_syslog"' "$DTSI" || P_OK=0
+          grep -q 'label = "ubi_kernel"' "$DTSI" && P_OK=0
+          grep -q 'label = "pstore"' "$DTSI" && P_OK=0
+          grep -q '0x2dc0000' "$DTS" && P_OK=0
+          if [ $P_OK = 0 ]; then
+            echo "::error::AX6 分区补丁未生效，固件将无法在本机启动，中止编译"
+            echo "--- 分区相关行 ---"
+            grep -nE 'label = "(rootfs|ubi_kernel|pstore|crash|crash_syslog|rsvd0)"|reg = <0x(a00000|2dc0000|900000)' "$DTSI" || true
+            echo "--- ax6.dts 里的 &rootfs ---"
+            grep -n -A3 '&rootfs' "$DTS" || true
+            exit 1
+          fi
+          echo "OK: AX6 分区补丁已生效（rootfs @ 0xa00000, 102.25MB）"
+
           # 校验目标确实被选中，否则说明设备名写错了
           grep -q '^CONFIG_TARGET_qualcommax_ipq807x_DEVICE_redmi_ax6=y' .config \
             || { echo "::error::目标设备 redmi_ax6 未选中，检查 config/256m.config"; exit 1; }
