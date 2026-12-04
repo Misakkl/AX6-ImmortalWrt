@@ -300,8 +300,8 @@ jobs:
           fi
 
           mkdir -p $GITHUB_WORKSPACE/firmware
-          find bin/targets/mediatek/filogic/ -maxdepth 1 -type f \
-            \( -name '*sysupgrade.bin' -o -name '*initramfs-kernel.bin' -o -name 'sha256sums' \) \
+          find bin/targets/qualcommax/ipq807x/ -maxdepth 1 -type f \
+            \( -name '*sysupgrade.bin' -o -name '*factory.ubi' -o -name '*initramfs*' -o -name 'sha256sums' \) \
             -exec cp {} $GITHUB_WORKSPACE/firmware/ \;
           ls -lh $GITHUB_WORKSPACE/firmware/
           echo "status=success" >> $GITHUB_OUTPUT
@@ -335,7 +335,8 @@ jobs:
              \`fip-*.bin\` → 分区 \`FIP\`（偏移 0x3c0000，2MB）
              已有 OpenWrt/ImmortalWrt 系统时：\`mtd write bl2-*.bin BL2 && mtd write fip-*.bin FIP\`
           2. 断电按住 reset 上电进入 U-Boot Web UI（地址 192.168.1.1，这是 bootloader 自己的地址，与固件无关）
-          3. 上传 \`*squashfs-sysupgrade.bin\` 刷入
+          3. U-Boot Web 里上传 \`*factory.ubi\`（首次刷机用这个）
+             或 \`*squashfs-sysupgrade.bin\`（已是 OpenWrt 时升级用）
           4. 刷完后固件的管理地址是 \`http://10.10.14.1\`
 
           > 刷机有风险，请先备份原厂分区。

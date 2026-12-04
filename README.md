@@ -154,37 +154,89 @@ scp root@192.168.31.1:/tmp/bak/*.bin ./
 
 > ❗ **本仓库不提供 AX6 的 U-Boot。**
 > ImmortalWrt 源码树里没有 ipq807x 的 uboot 包，扩容布局的 U-Boot
-> 需要从社区获取（恩山论坛、相关 GitHub 仓库等）。
+> 只能从社区获取。
 
-拿到 U-Boot 后，写入 `0:appsbl` 分区：
+#### 2.1 U-Boot 从哪来
+
+以下是目前能找到的公开来源，**都能下载到实体文件**，但都是第三方，
+请自行核对：
+
+| 来源 | 内容 |
+| --- | --- |
+| [fightroad/AX6-OpenWRT](https://github.com/fightroad/AX6-OpenWRT/tree/main/ax6-uboot) | `ax6-uboot-stock.bin`、`104大分区/`、`120大分区/` 对应 mibib，附 `简单教程.txt` |
+| [恩山：ax6/ax3600 不死 uboot](https://www.right.com.cn/forum/thread-8253493-1-1.html) | 原理与讨论，最早的出处 |
+| [Kwrt：AX6 解锁SSH刷U-Boot与OpenWrt](https://openwrt.ai/%E7%BA%A2%E7%B1%B3ax6-%E8%A7%A3%E9%94%81ssh%E5%88%B7u-boot%E4%B8%8Eopenwrt%E6%95%99%E7%A8%8B) | 完整流程，含所需工具打包 |
+
+#### 2.2 分区布局必须先对齐
+
+AX6 的 U-Boot 是**连 mibib 分区表一起换**的，mibib 决定 bootloader 眼中的分区大小。
+**mibib 和固件布局不一致就起不来。**
+
+本仓库的固件按 DTS 走 128MB 安全布局（rootfs 82MB，见
+`ipq8071-ax6.dts` 里那句 “To be on the safe side, assume 128MiB of NAND”），
+其中 `mibib` 分区是 **1MB**。
+
+| 变体 | mibib 文件 | 大小 | 说明 |
+| --- | --- | --- | --- |
+| `104大分区` | `ax6-uboot-mibib.bin` | **1MB** | 与当前 DTS 的 mibib 分区尺寸一致，**优先用它** |
+| `120大分区` | `ax6-mibib-stock.bin` | 256KB | 另一套布局，104 起不来时可换 |
+
+#### 2.3 刷写
+
+> ⚠️ **写错分区直接变砖。** 动手前先备份 `0:mibib` 和 `0:appsbl`。
 
 ```bash
-scp uboot-*.bin root@192.168.31.1:/tmp/
-ssh root@192.168.31.1
+# 先确认分区名和编号（各版本可能不同，务必以实机为准）
+cat /proc/mtd
 
-# 确认目标分区
-cat /proc/mtd | grep appsbl
-
-# 写入（把 mtdX 换成上面查到的编号）
-mtd write /tmp/uboot-*.bin /dev/mtdX
+# 备份两个要动的分区
+dd if=/dev/mtdblock1 of=/tmp/bak/mibib.bin 2>/dev/null
+dd if=/dev/mtdblock7 of=/tmp/bak/appsbl.bin 2>/dev/null
+sha256sum /tmp/bak/*.bin
+scp /tmp/bak/*.bin root@<你的电脑>:/   # 立刻下载
 ```
 
-> ⚠️ 写错分区会直接变砖。**写入前先 `dd` 备份 `0:appsbl`**，
-> 万一刷坏还能从 U-Boot 恢复模式写回。
+核对无误后刷入（以 mtd1=mibib、mtd7=appsbl 为例）：
 
----
+```bash
+scp ax6-uboot-mibib.bin ax6-uboot-stock.bin root@192.168.31.1:/tmp/
+ssh root@192.168.31.1
+
+# mibib 分区表
+mtd erase /dev/mtd1
+mtd write /tmp/ax6-uboot-mibib.bin /dev/mtd1
+mtd verify /tmp/ax6-uboot-mibib.bin /dev/mtd1
+
+# U-Boot 本体
+mtd erase /dev/mtd7
+mtd write /tmp/ax6-uboot-stock.bin /dev/mtd7
+mtd verify /tmp/ax6-uboot-stock.bin /dev/mtd7
+```
+
+`mtd verify` 两个都要出现 `Success`。**两个都成功后再断电**，
+不要只刷一半就重启。
 
 ### 第 3 步：进 U-Boot 恢复界面刷固件
 
-刷好 U-Boot 后：
+刷好 U-Boot 后断电，然后：
 
-1. 断电，网线接 **LAN 口**
-2. 按住 reset 上电（具体按键/指示灯时序以你所用 U-Boot 的说明为准）
-3. 电脑设静态 IP（通常 `192.168.1.2/24`）
-4. 浏览器打开 U-Boot 的 Web 界面
-5. 上传本仓库的 `*squashfs-sysupgrade.bin`
+1. 网线接路由器 **LAN 口**
+2. 按住 **reset** 不放，再插电源
+3. 等指示灯闪烁后松手（具体时序以你所用 U-Boot 的说明为准）
+4. 电脑网卡设静态 IP `192.168.1.10/24`，清一次浏览器缓存
+5. 浏览器打开 **http://192.168.1.1**
 
-完成后访问 **http://10.10.14.1**。
+进 U-Boot Web 后，上传**本仓库 Release 里的**：
+
+| 文件 | 什么时候用 |
+| --- | --- |
+| `*factory.ubi` | **首次刷机用这个**（从原厂/U-Boot 直接装） |
+| `*squashfs-sysupgrade.bin` | 已经是 OpenWrt 时升级用 |
+
+刷完自动重启，访问 **http://10.10.14.1**，首次登录无密码。
+
+> 进系统后立刻 `passwd` 设 root 密码。
+> 如果静态 IP 改过记得改回自动。
 
 ---
 
