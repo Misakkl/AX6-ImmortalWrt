@@ -82,29 +82,130 @@ immortalwrt-qualcommax-ipq807x-YYYYMMDD-redmi_ax6-squashfs-sysupgrade.bin
 
 ## 刷机
 
-### ⚠️ 重要：本仓库只产固件，不含 U-Boot
+> ⚠️ **本机型比 MTK 机型麻烦。** Redmi AX6 是 Qualcomm 平台，
+> 扩容所需的 U-Boot 不由 ImmortalWrt 构建，需要自行准备。
+> 全程不要断电，刷前务必备份分区。
 
-Redmi AX6 是 Qualcomm IPQ8071 平台，其扩容布局所需的 U-Boot
-**不由 ImmortalWrt 构建**（源码树里没有 ipq807x 的 uboot 包）。
-你需要自行获取社区版 U-Boot 并刷入。
+---
 
-### 刷机流程
+### 第 0 步：解锁 SSH（原厂固件必做）
 
-1. **解锁 SSH**：小米/红米原厂固件需先开启 SSH
-2. **刷入社区 U-Boot** 到 `APPSBL` 分区（具体步骤见所用 U-Boot 的说明）
-3. 进 U-Boot Web 或恢复模式，刷入本仓库的
-   `*squashfs-sysupgrade.bin`
-4. 刷完进 **http://10.10.14.1**
+#### 0.1 降级到 1.0.16
 
-### 不扩容的话
+AX6 的解锁依赖固件漏洞，**必须先降级到官方 1.0.16**：
 
-如果不想折腾 U-Boot，也可以直接用 stock 布局：
-把 `config/256m.config` 里的设备改成 `xiaomi_redmi-ax6-stock` 后重新编译，
-但可用空间会小很多，装不下太多插件。
+```
+https://cdn.cnbj1.fds.api.mi-img.com/xiaoqiang/rom/ra69/miwifi_ra69_firmware_a7244_1.0.16.bin
+```
 
-> ⚠️ 刷机前务必备份原厂分区（尤其 `Factory`/ART 分区，含无线校准数据）。
-> 刷 U-Boot 有变砖风险，建议备好 USB-TTL 串口线。
+用小米官方修复工具刷入（关掉 Windows 防火墙，否则收不到请求）。
 
+#### 0.2 开启 SSH（两种方法择一）
+
+**方法 A：一键工具（较省事）**
+
+社区有「小米/红米 AX 全系一键 SSH 工具」，支持 AX6。在 Windows 上运行
+`run.bat`，选 1 填路由器 IP，选 2 开启 SSH。
+
+> 注意：这种方式开的 SSH **不固化，重启失效**，需要第 3 步固化。
+
+**方法 B：小米换机漏洞（传统方法，需辅助设备）**
+
+利用「小米换机」功能，需要**一台带无线功能的 OpenWrt 设备**做辅助
+（可以用 VMware 虚拟机 + 支持无线的 OpenWrt 镜像）。
+
+原理：辅助 OpenWrt 起一个伪造的换机服务端，AX6 连上来时会下发
+命令执行，从而打开 SSH。具体脚本见社区的 `wireless.sh`。
+
+#### 0.3 登录
+
+```bash
+ssh root@192.168.31.1
+```
+
+---
+
+### 第 1 步：备份分区（非常重要）
+
+```bash
+cat /proc/mtd              # 先看清分区表，不同版本编号可能不同
+mkdir -p /tmp/bak
+
+# 关键分区：0:appsbl(U-Boot) 和 0:art(无线校准)
+dd if=/dev/mtdblock$(grep '"0:appsbl"' /proc/mtd | sed 's/mtd\([0-9]*\).*/\1/') \
+   of=/tmp/bak/appsbl.bin 2>/dev/null
+dd if=/dev/mtdblock$(grep '"0:art"' /proc/mtd | sed 's/mtd\([0-9]*\).*/\1/') \
+   of=/tmp/bak/art.bin 2>/dev/null
+
+sha256sum /tmp/bak/*.bin
+```
+
+**立刻下载到电脑：**
+
+```bash
+scp root@192.168.31.1:/tmp/bak/*.bin ./
+```
+
+> `0:art` 分区含无线校准数据，丢了 WiFi 就废了。
+
+---
+
+### 第 2 步：刷入 U-Boot
+
+> ❗ **本仓库不提供 AX6 的 U-Boot。**
+> ImmortalWrt 源码树里没有 ipq807x 的 uboot 包，扩容布局的 U-Boot
+> 需要从社区获取（恩山论坛、相关 GitHub 仓库等）。
+
+拿到 U-Boot 后，写入 `0:appsbl` 分区：
+
+```bash
+scp uboot-*.bin root@192.168.31.1:/tmp/
+ssh root@192.168.31.1
+
+# 确认目标分区
+cat /proc/mtd | grep appsbl
+
+# 写入（把 mtdX 换成上面查到的编号）
+mtd write /tmp/uboot-*.bin /dev/mtdX
+```
+
+> ⚠️ 写错分区会直接变砖。**写入前先 `dd` 备份 `0:appsbl`**，
+> 万一刷坏还能从 U-Boot 恢复模式写回。
+
+---
+
+### 第 3 步：进 U-Boot 恢复界面刷固件
+
+刷好 U-Boot 后：
+
+1. 断电，网线接 **LAN 口**
+2. 按住 reset 上电（具体按键/指示灯时序以你所用 U-Boot 的说明为准）
+3. 电脑设静态 IP（通常 `192.168.1.2/24`）
+4. 浏览器打开 U-Boot 的 Web 界面
+5. 上传本仓库的 `*squashfs-sysupgrade.bin`
+
+完成后访问 **http://10.10.14.1**。
+
+---
+
+### 不想扩容的话
+
+如果不想折腾 U-Boot，可以用 stock 布局，直接在原厂分区上刷：
+
+1. 把 `config/256m.config` 里的设备改为
+   `CONFIG_TARGET_qualcommax_ipq807x_DEVICE_redmi_ax6-stock=y`
+2. 重新编译，或用 Actions 手动触发一次
+3. 在 OpenWrt 系统里 `sysupgrade` 刷入
+
+**代价**：可用空间小很多（约 36MB 系统分区 + 31MB overlay），
+装不下全部插件，需要精简包清单。
+
+---
+
+### 关于无线性能的提醒
+
+AX6 在开源 ath11k 驱动下的无线性能**不如原厂闭源驱动**，
+这是已知情况。刷之前请确认能接受这点。
 
 ---
 
