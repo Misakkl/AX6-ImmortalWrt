@@ -321,8 +321,15 @@ jobs:
           fi
 
           mkdir -p $GITHUB_WORKSPACE/firmware
-          find bin/targets/qualcommax/ipq807x/ -maxdepth 1 -type f \
-            \( -name '*sysupgrade.bin' -o -name '*factory.ubi' -o -name '*initramfs*' -o -name 'sha256sums' \) \
+          # 自动探测产物目录（不同平台路径不同）
+          TGT_DIR=$(dirname "$(find bin/targets -name 'sha256sums' -print -quit)")
+          if [ -z "$TGT_DIR" ] || [ ! -d "$TGT_DIR" ]; then
+            echo "::error::找不到产物目录 bin/targets/*/*/"
+            find bin/targets -maxdepth 2 -type d || true
+            exit 1
+          fi
+          echo "产物目录: $TGT_DIR"
+          find "$TGT_DIR" -maxdepth 1 -type f \
             -exec cp {} $GITHUB_WORKSPACE/firmware/ \;
           ls -lh $GITHUB_WORKSPACE/firmware/
           echo "status=success" >> $GITHUB_OUTPUT
