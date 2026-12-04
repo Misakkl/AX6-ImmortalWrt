@@ -308,7 +308,8 @@ jobs:
             exit 1
           fi
           echo "产物目录: $TGT_DIR"
-          find "$TGT_DIR" -maxdepth 1 -type f \            -exec cp {} $GITHUB_WORKSPACE/firmware/ \;
+          find "$TGT_DIR" -maxdepth 1 -type f \
+            -exec cp {} $GITHUB_WORKSPACE/firmware/ \;
           ls -lh $GITHUB_WORKSPACE/firmware/
           echo "status=success" >> $GITHUB_OUTPUT
 
