@@ -19,7 +19,7 @@
 | 闪存 | 128MB SPI-NAND |
 | 无线 | QCN5054 + QCN5024（Wi-Fi 6, AX3000） |
 | 网口 | 1× 1G WAN + 3× 1G LAN |
-| 分区布局 | OpenWrt expand layout（UBI 扩容） |
+| 分区布局 | 单 UBI 扩容：`rootfs` @ 0xa00000，102.25MB |
 | 编译目标 | `qualcommax / ipq807x` |
 
 ---
@@ -172,14 +172,43 @@ scp root@192.168.31.1:/tmp/bak/*.bin ./
 AX6 的 U-Boot 是**连 mibib 分区表一起换**的，mibib 决定 bootloader 眼中的分区大小。
 **mibib 和固件布局不一致就起不来。**
 
-本仓库的固件按 DTS 走 128MB 安全布局（rootfs 82MB，见
-`ipq8071-ax6.dts` 里那句 “To be on the safe side, assume 128MiB of NAND”），
-其中 `mibib` 分区是 **1MB**。
+**本仓库的固件已按「单 UBI 扩容」布局打过补丁**，与常见第三方 U-Boot 一致：
 
-| 变体 | mibib 文件 | 大小 | 说明 |
-| --- | --- | --- | --- |
-| `104大分区` | `ax6-uboot-mibib.bin` | **1MB** | 与当前 DTS 的 mibib 分区尺寸一致，**优先用它** |
-| `120大分区` | `ax6-mibib-stock.bin` | 256KB | 另一套布局，104 起不来时可换 |
+| 分区 | 偏移 | 大小 |
+| --- | --- | --- |
+| `0:mibib` | 0x100000 | 1MB |
+| `0:appsbl`（U-Boot） | 0x700000 | 1MB |
+| `0:art`（无线校准） | 0x800000 | 512KB |
+| **`rootfs`（UBI）** | **0xa00000** | **102.25MB** |
+
+而 OpenWrt / ImmortalWrt 的 DTS 默认是：
+
+```
+pstore     @ 0x900000   1MB
+ubi_kernel @ 0xa00000   35.75MB
+rootfs     @ 0x2dc0000  82MB
+```
+
+**两者偏移不同。** 如果不打补丁直接刷，sysupgrade 会把固件写到 mtd 的
+`rootfs`（0xa00000），但新固件的 DTB 声明 rootfs 在 0x2dc0000，
+重启后内核去那里找 UBI 会失败——**起不来**。
+
+补丁在 [`scripts/patch-ax6-parts.py`](scripts/patch-ax6-parts.py)，
+编译时自动应用并校验（CI 里补丁没生效会直接中止，不会产出废固件）。
+
+> 换 mibib 变体（104大分区 / 120大分区）等于换分区表，
+> 换了之后本固件就对不上了，需要同步改 DTS 里的 `reg`。
+
+### 分区核对
+
+刷之前先确认：
+
+```bash
+cat /proc/mtd
+```
+
+应看到 `rootfs` 大小约 `06640000`（102MB）、`0:appsbl` 在 `0x700000`。
+对不上说明你的机器不是这套布局，**先别刷**。
 
 #### 2.3 刷写
 
